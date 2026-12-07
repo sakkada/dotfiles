@@ -23,6 +23,7 @@ vim.g.neovide_cursor_vfx_mode = 'railgun'
 if vim.fn.has('win32') == 1 then
   vim.o.shellslash = false -- Windows only: use forward slashes in paths if set
 end
+vim.o.shelltemp = true -- Use temp files for shell commands instead of pipes (see :help shelltemp)
 vim.opt.path:append({ '**' }) -- Search current directory recursively (see :help file-searching)
 
 vim.o.number = true -- Show numbers
@@ -84,6 +85,55 @@ vim.o.omnifunc = 'syntaxcomplete#Complete' -- Function for insert mode omni comp
 vim.schedule(function()
   vim.o.clipboard = 'unnamedplus' -- Sync clipboard between OS and Neovim.
   vim.cmd('packadd cfilter') -- Install builtin cfilter-plugin, adds Cfilter, Lfilter
+  vim.cmd('packadd nvim.undotree') -- Install builtin undotree plugin, adds Undotree
+
+  -- Enable new UI2 functionality
+  require('vim._core.ui2').enable({
+    enable = true,
+    msg = {
+      targets = {
+        [''] = 'msg',
+        empty = 'cmd',
+        bufwrite = 'msg',
+        confirm = 'cmd',
+        emsg = 'pager',
+        echo = 'msg',
+        echomsg = 'msg',
+        echoerr = 'pager',
+        completion = 'cmd',
+        list_cmd = 'pager',
+        lua_error = 'pager',
+        lua_print = 'msg',
+        progress = 'pager',
+        rpc_error = 'pager',
+        quickfix = 'msg',
+        search_cmd = 'cmd',
+        search_count = 'cmd',
+        shell_cmd = 'pager',
+        shell_err = 'pager',
+        shell_out = 'pager',
+        shell_ret = 'msg',
+        undo = 'msg',
+        verbose = 'pager',
+        wildlist = 'cmd',
+        wmsg = 'msg',
+        typed_cmd = 'cmd',
+      },
+      cmd = {
+        height = 0.5,
+      },
+      dialog = {
+        height = 0.5,
+      },
+      msg = {
+        height = 0.3,
+        timeout = 5000,
+      },
+      pager = {
+        height = 0.5,
+      },
+    },
+  })
 end)
 
 --------------------------------------------------------------------------------
@@ -205,14 +255,21 @@ vim.keymap.set('n', '<leader>qfp', ':silent! :colder<cr>', { desc = 'Prev quickf
 vim.keymap.set('n', '<leader>qfn', ':silent! :cnewer<cr>', { desc = 'Next quickfix list' })
 vim.keymap.set('n', '<leader>qfl', ':chistory<cr>', { desc = 'Show list of quickfix lists' })
 
+-- Macroses
+vim.keymap.set('n', '<leader>qw', 'mt0v$h"qy`t', { desc = 'Write q register for macro' })
+vim.keymap.set('n', '<leader>qp', '"qp', { desc = 'Paste q register for macro edit' })
+vim.keymap.set('n', '<leader>qr', '@q', { desc = 'Run macro from q register' })
+
 -- Textobjects
 vim.keymap.set('x', 'il', '_og_', { desc = 'Inside line' })
 vim.keymap.set('x', 'al', '0o$h', { desc = 'Around line' })
-vim.keymap.set('o', 'il', ':norm vil<cr>', { desc = 'Inside line' })
-vim.keymap.set('o', 'al', ':norm val<cr>', { desc = 'Around line' })
+vim.keymap.set('o', 'il', '<cmd>norm vil<cr>', { desc = 'Inside line' })
+vim.keymap.set('o', 'al', '<cmd>norm val<cr>', { desc = 'Around line' })
 
 vim.keymap.set('x', 'i%', 'ggoGV', { desc = 'Whole file' })
-vim.keymap.set('o', 'i%', ':norm vi%<cr>', { desc = 'Whole file' })
+vim.keymap.set('x', 'a%', 'ggoGV', { desc = 'Whole file' })
+vim.keymap.set('o', 'i%', '<cmd>norm vi%<cr>', { desc = 'Whole file' })
+vim.keymap.set('o', 'a%', '<cmd>norm vi%<cr>', { desc = 'Whole file' })
 
 -- Star/Hash search enhancement (*, #, g*, g#)
 -- First press - highlight only, second press - search as usual
@@ -275,22 +332,24 @@ vim.keymap.set('n', 'g#', function() star_hash(false, true) end, { desc = 'Highl
 -- WezTerm keybindings support for neovim
 -- Helper function to send an OSC 1337 SetUserVar escape sequence
 -- https://wezterm.org/config/lua/pane/get_user_vars.html
-local function set_wezterm_user_var(name, b64value)
-  local escape_seq = string.format('\27]1337;SetUserVar=%s=%s\007', name, b64value)
-  vim.cmd("call chansend(v:stderr, '" .. escape_seq .. "')")
+local function set_wezterm_user_var(name, value)
+  -- To check is WezTerm received sequence run in Debug overley (Ctrl-Shift-L):
+  -- > wezterm.mux.get_pane(0):get_user_vars()
+  local osc = string.format('\27]1337;SetUserVar=%s=%s\7', name, vim.base64.encode(value))
+  vim.fn.chansend(vim.v.stderr, osc)
 end
 local wezterm_group = vim.api.nvim_create_augroup('WezTermUserVar', { clear = true })
 
 vim.api.nvim_create_autocmd('VimEnter', {
   group = wezterm_group,
   callback = function()
-    set_wezterm_user_var('IS_NVIM', 'dHJ1ZQ==') -- echo -n true | base64
+    set_wezterm_user_var('IS_NVIM', 'true') -- echo -n true | base64
   end,
 })
 vim.api.nvim_create_autocmd('VimLeavePre', {
   group = wezterm_group,
   callback = function()
-    set_wezterm_user_var('IS_NVIM', 'ZmFsc2U=') -- echo -n false | base64
+    set_wezterm_user_var('IS_NVIM', 'false') -- echo -n false | base64
   end,
 })
 
@@ -323,6 +382,7 @@ vim.api.nvim_create_autocmd('CmdlineLeave', {
   end,
 })
 vim.api.nvim_create_autocmd('FilterReadPost', {
+  -- Note: FilterReadPost is not triggered when shelltemp is off
   group = restore_cursor_group,
   callback = function()
     if vim.b.skkd_win_view_b4_fitler then
@@ -530,6 +590,49 @@ LAZY_PLUGINS = {
         FlashMatch = { fg = '#b8bb26' },
         FlashCurrent = { fg = '#FABD2F', bold = true },
         FlashLabel = { fg = '#30d090', bold = true },
+
+        NeogitGraphRed = { fg = '#FF5555', bold = true },
+        NeogitGraphOrange = { fg = '#FFB86C', bold = true },
+        NeogitGraphYellow = { fg = '#F1FA8C', bold = true },
+        NeogitGraphGreen = { fg = '#50FA7B', bold = true },
+        NeogitGraphCyan = { fg = '#8BE9FD', bold = true },
+        NeogitGraphBlue = { fg = '#BD93F9', bold = true },
+        NeogitGraphPurple = { fg = '#FF79C6', bold = true },
+        -- Дополнительные глубокие цвета (для сложных ветвлений)
+        NeogitGraphGray = { fg = '#6272A4' },
+        NeogitGraphWhite = { fg = '#F8F8F2' },
+        NeogitGraphBlack = { fg = '#882A36' },
+        NeogitGraphPink = { fg = '#FF79C6' },
+        NeogitGraphBrown = { fg = '#BF616A' },
+        NeogitGraphMagenta = { fg = '#B48EAD' },
+        NeogitGraphDarkBlue = { fg = '#5E81AC' },
+        NeogitGraphDarkGreen = { fg = '#A3BE8C' },
+        -- Стилизация узла (точки) коммита
+        NeogitGraphRed = { fg = '#FF5555', bold = true },
+        NeogitGraphBold = { fg = '#FFFFFF', bold = true },
+        NeogitGraphBlue = { fg = '#BD93F9', bold = true },
+        NeogitGraphCyan = { fg = '#8BE9FD', bold = true },
+        NeogitGraphPink = { fg = '#FF79C6', bold = true },
+        NeogitGraphGray = { fg = '#6272A4', bold = true },
+        NeogitGraphBrown = { fg = '#BF616A', bold = true },
+        NeogitGraphGreen = { fg = '#50FA7B', bold = true },
+        NeogitGraphBlack = { fg = '#882A36', bold = true },
+        NeogitGraphWhite = { fg = '#F8F8F2', bold = true },
+        NeogitGraphPurple = { fg = '#FF79C6', bold = true },
+        NeogitGraphYellow = { fg = '#F1FA8C', bold = true },
+        NeogitGraphOrange = { fg = '#FFB86C', bold = true },
+        NeogitGraphMagenta = { fg = '#B48EAD', bold = true },
+        NeogitGraphBoldRed = { fg = '#FF4040', bold = true },
+        NeogitGraphDarkBlue = { fg = '#5E81AC', bold = true },
+        NeogitGraphBoldGray = { fg = '#084848', bold = true },
+        NeogitGraphBoldBlue = { fg = '#0060F0', bold = true },
+        NeogitGraphBoldCyan = { fg = '#00FF6F', bold = true },
+        NeogitGraphDarkGreen = { fg = '#A3BE8C', bold = true },
+        NeogitGraphBoldGreen = { fg = '#309F80', bold = true },
+        NeogitGraphBoldWhite = { fg = '#cceccc', bold = true },
+        NeogitGraphBoldPurple = { fg = '#cF00cF', bold = true },
+        NeogitGraphBoldYellow = { fg = '#aFaF00', bold = true },
+        NeogitGraphBoldOrange = { fg = '#aFfF80', bold = true },
       },
       dim_inactive = false,
       transparent_mode = false,
@@ -655,6 +758,9 @@ LAZY_PLUGINS = {
       local hint
       local prettifier = function(str)
         return vim.fn.substitute(str, [[\v(^|\n)(\s+\.?)]], '\\1', 'g')
+      end
+      local treesitter_started = function()
+        return vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()] ~= nil
       end
 
       -- Scrolling
@@ -844,6 +950,7 @@ LAZY_PLUGINS = {
         .    _C_ %{cul} cursor line and column
         .    _n_ %{nu} number
         .    _r_ %{rnu} relative number
+        .    _t_ %{treesitter} treesitter highlighting
         .    _/_ %{ssl} shellslash
         .    ^
         .                            _<Esc>_    
@@ -869,6 +976,7 @@ LAZY_PLUGINS = {
               starhashcase = function() return vim.g.star_hash_allow_ignorecase and '[x]' or '[ ]' end,
               ssl = function() return vim.o.shellslash and '[x]' or '[ ]' end,
               inccmd = function() return vim.o.inccommand == 'split' and '[x]' or '[ ]' end,
+              treesitter = function() return treesitter_started() and '[x]' or '[ ]' end,
             },
           },
         },
@@ -978,6 +1086,17 @@ LAZY_PLUGINS = {
             end,
             { desc = 'shellslash' },
           },
+          {
+            't',
+            function()
+              if treesitter_started() then
+                vim.treesitter.stop()
+              else
+                vim.treesitter.start()
+              end
+            end,
+            { desc = 'treesitter highlighting' },
+          },
           { '<Esc>', nil, { exit = true } },
         },
       })
@@ -1078,6 +1197,206 @@ LAZY_PLUGINS = {
           { '<Enter>', '<cmd>Neogit<cr>', { exit = true, desc = 'Neogit' } },
           { 'q', nil, { exit = true, nowait = true, desc = 'exit' } },
         },
+      })
+    end,
+  },
+  {
+    'chrisgrieser/nvim-various-textobjs',
+    event = 'VeryLazy',
+    enabled = false,
+    opts = {
+      keymaps = {
+        useDefaults = true,
+      },
+    },
+  },
+  {
+    'ibhagwan/fzf-lua',
+    enabled = true,
+    -- optional for icon support
+    dependencies = { 'nvim-tree/nvim-web-devicons' },
+    -- or if using mini.icons/mini.nvim
+    -- dependencies = { "nvim-mini/mini.icons" },
+    ---@module "fzf-lua"
+    ---@type fzf-lua.Config|{}
+    ---@diagnostic disable: missing-fields
+    opts = {},
+    ---@diagnostic enable: missing-fields
+  },
+  {
+    'folke/which-key.nvim',
+    event = 'VeryLazy',
+    enabled = true,
+    opts = {
+      -- your configuration comes here
+      -- or leave it empty to use the default settings
+      -- refer to the configuration section below
+      preset = 'helix',
+    },
+    keys = {
+      {
+        '<leader>?',
+        function()
+          require('which-key').show({ global = false })
+        end,
+        desc = 'Buffer Local Keymaps (which-key)',
+      },
+    },
+  },
+  {
+    'NeogitOrg/neogit',
+    opts = {
+      graph_style = 'kitty',
+      commit_order = 'date',
+      log_date_format = '%Y-%m-%d %H:%M',
+      integrations = {
+        fzf_lua = true,
+        telescope = false,
+      },
+    },
+    lazy = true,
+    dependencies = {
+      -- Only one of these is needed.
+      'sindrets/diffview.nvim', -- optional
+      -- 'esmuellert/codediff.nvim', -- optional
+
+      -- For a custom log pager
+      -- 'm00qek/baleia.nvim', -- optional
+
+      -- Only one of these is needed.
+      -- 'nvim-telescope/telescope.nvim', -- optional
+      'ibhagwan/fzf-lua', -- optional
+      -- 'nvim-mini/mini.pick', -- optional
+      -- 'folke/snacks.nvim', -- optional
+    },
+    cmd = 'Neogit',
+    keys = {
+      { '<leader>gn', '<cmd>Neogit<cr>', desc = 'Show Neogit UI' },
+    },
+  },
+  {
+    'sindrets/diffview.nvim',
+    opts = {
+      keymaps = {
+        view = {
+          { 'n', 'q', '<cmd>DiffviewClose<cr>', { desc = 'Close Diffview' } },
+        },
+        file_panel = {
+          { 'n', 'q', '<cmd>DiffviewClose<cr>', { desc = 'Close Diffview' } },
+        },
+        file_history_panel = {
+          { 'n', 'q', '<cmd>DiffviewClose<cr>', { desc = 'Close Diffview' } },
+        },
+      },
+    },
+    cmd = { 'DiffviewOpen', 'DiffviewClose', 'DiffviewToggleFiles', 'DiffviewFocusFiles' },
+    keys = {
+      -- { '<leader>dfo', '<cmd>DiffviewOpen<cr>', desc = 'Diffview Open' },
+      -- { '<leader>dfc', '<cmd>DiffviewClose<cr>', desc = 'Diffview Close' },
+    },
+    config = true,
+  },
+  {
+    'hedyhli/outline.nvim',
+    lazy = true,
+    cmd = { 'Outline', 'OutlineOpen' },
+    keys = {
+      {
+        '<leader>ol',
+        function()
+          local outline = require('outline')
+          if outline.is_open() then
+            outline.focus_toggle()
+          else
+            outline.open()
+          end
+        end,
+        desc = 'Open or Focus outline',
+      },
+      { '<leader>OLO', '<cmd>OutlineOpen<cr>', desc = 'Open outline' },
+      { '<leader>OLL', '<cmd>Outline<cr>', desc = 'Toggle outline' },
+    },
+    dependencies = {
+      'epheien/outline-treesitter-provider.nvim',
+    },
+    opts = {
+      outline_items = {
+        show_symbol_lineno = true,
+      },
+      symbol_folding = {
+        -- Depth past which nodes will be folded by default. Set to false to unfold all on open.
+        autofold_depth = 1,
+        -- When to auto unfold nodes
+        auto_unfold = {
+          -- Auto unfold currently hovered symbol
+          hovered = true,
+          -- Auto fold when the root level only has this many nodes.
+          -- Set true for 1 node, false for 0.
+          only = 3,
+        },
+        markers = { '', '' },
+      },
+      providers = {
+        priority = { 'lsp', 'coc', 'markdown', 'norg', 'man', 'treesitter' },
+        -- Configuration for each provider (3rd party providers are supported)
+        lsp = {
+          -- Lsp client names to ignore
+          blacklist_clients = {},
+        },
+        markdown = {
+          -- List of supported ft's to use the markdown provider
+          filetypes = { 'markdown' },
+        },
+      },
+      icons = {
+        File = { icon = '󰈔', hl = 'Identifier' },
+        Module = { icon = '󰆧', hl = 'Include' },
+        Namespace = { icon = '󰅪', hl = 'Include' },
+        Package = { icon = '󰏗', hl = 'Include' },
+        Class = { icon = '𝓒', hl = 'Type' },
+        Method = { icon = 'ƒ', hl = 'Function' },
+        Property = { icon = '', hl = 'Identifier' },
+        Field = { icon = '󰆨', hl = 'Identifier' },
+        Constructor = { icon = '', hl = 'Special' },
+        Enum = { icon = 'ℰ', hl = 'Type' },
+        Interface = { icon = '󰜰', hl = 'Type' },
+        Function = { icon = '', hl = 'Function' },
+        Variable = { icon = '', hl = 'Constant' },
+        Constant = { icon = '', hl = 'Constant' },
+        String = { icon = '𝓐', hl = 'String' },
+        Number = { icon = '#', hl = 'Number' },
+        Boolean = { icon = '⊨', hl = 'Boolean' },
+        Array = { icon = '󰅪', hl = 'Constant' },
+        Object = { icon = '⦿', hl = 'Type' },
+        Key = { icon = '🔐', hl = 'Type' },
+        Null = { icon = 'NULL', hl = 'Type' },
+        EnumMember = { icon = '', hl = 'Identifier' },
+        Struct = { icon = '𝓢', hl = 'Structure' },
+        Event = { icon = '🗲', hl = 'Type' },
+        Operator = { icon = '+', hl = 'Identifier' },
+        TypeParameter = { icon = '𝙏', hl = 'Identifier' },
+        Component = { icon = '󰅴', hl = 'Function' },
+        Fragment = { icon = '󰅴', hl = 'Constant' },
+        TypeAlias = { icon = ' ', hl = 'Type' },
+        Parameter = { icon = ' ', hl = 'Identifier' },
+        StaticMethod = { icon = ' ', hl = 'Function' },
+        Macro = { icon = ' ', hl = 'Function' },
+      },
+    },
+  },
+  {
+    'nvim-treesitter/nvim-treesitter',
+    lazy = false,
+    build = ':TSUpdate',
+    init = function()
+      vim.api.nvim_create_autocmd('FileType', {
+        pattern = { 'python', 'lua', 'go', 'rust', 'js', 'ts', 'css', 'html', 'json', 'yaml', 'toml', 'csv', 'md' },
+        callback = function()
+          vim.treesitter.start()
+          vim.bo.indentexpr = "v:lua.require('nvim-treesitter').indentexpr()"
+          vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+          vim.wo[0][0].foldmethod = 'expr'
+        end,
       })
     end,
   },
