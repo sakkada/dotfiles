@@ -11,7 +11,7 @@
 --     vim.opt.wildignore = { '*.o', '*.a', '__pycache__' }
 --     vim.opt.wildignore:append { "*.pyc", "node_modules" }
 
-vim.cmd.language('en_GB') -- Vim language
+vim.cmd.language('en_GB.UTF-8') -- Vim language
 
 vim.g.mapleader = ' '
 vim.g.maplocalleader = '\\'
@@ -20,8 +20,8 @@ vim.o.compatible = false -- Neovim is always nocompatible
 vim.o.termguicolors = true -- Enables 24-bit RGB color in the TUI
 vim.o.guifont = 'Consolas NF:h10' -- Font in GUI mode, e.g. in Neovide
 vim.g.neovide_cursor_vfx_mode = 'railgun'
-if vim.fn.has("win32") == 1 then
-    vim.o.shellslash = true -- Windows only: use forward slashes in paths if set
+if vim.fn.has('win32') == 1 then
+  vim.o.shellslash = false -- Windows only: use forward slashes in paths if set
 end
 vim.opt.path:append({ '**' }) -- Search current directory recursively (see :help file-searching)
 
@@ -972,7 +972,9 @@ LAZY_PLUGINS = {
           {
             '/',
             function()
-              vim.o.shellslash = not vim.o.shellslash
+              if vim.fn.has('win32') == 1 then
+                vim.o.shellslash = not vim.o.shellslash
+              end
             end,
             { desc = 'shellslash' },
           },
